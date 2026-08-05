@@ -31,5 +31,9 @@ screenshots/
 .vscode/
 .DS_Store
 
+# python
+__pycache__/
+*.pyc
+
 # next.js
 apps/web/next-env.d.ts
