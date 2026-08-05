@@ -17,6 +17,15 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
+# screenshots
+screenshots/
+
+# playwright mcp artifacts
+.playwright-mcp/
+
+# claude scratch notes
+.claude/fixes/
+
 # editor / OS
 .idea/
 .vscode/
