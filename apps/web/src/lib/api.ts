@@ -1,0 +1,109 @@
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
+const ACCESS_TOKEN_STORAGE_KEY = 'accessToken';
+
+export class ApiError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+interface AccessTokenResult {
+  accessToken: string;
+}
+
+export interface MeetingResponse {
+  id: string;
+  title: string;
+  date: string;
+  participants: string[];
+}
+
+export const EMAIL_ALREADY_REGISTERED_MESSAGE = 'Этот email уже зарегистрирован';
+export const INVALID_CREDENTIALS_MESSAGE = 'Неверный email или пароль';
+
+const ERROR_TRANSLATIONS: Record<string, string> = {
+  'Email is already registered': EMAIL_ALREADY_REGISTERED_MESSAGE,
+  'Invalid credentials': INVALID_CREDENTIALS_MESSAGE,
+};
+
+function translateMessage(message: string): string {
+  return ERROR_TRANSLATIONS[message] ?? message;
+}
+
+async function parseErrorMessage(response: Response): Promise<string> {
+  const data = await response.json().catch(() => null);
+  const message = Array.isArray(data?.message) ? data.message.join(', ') : data?.message;
+  return message ? translateMessage(message) : 'Что-то пошло не так. Попробуйте ещё раз.';
+}
+
+async function postJson<T>(path: string, body: unknown): Promise<T> {
+  const response = await fetch(`${API_URL}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+
+  if (!response.ok) {
+    throw new ApiError(await parseErrorMessage(response));
+  }
+
+  return response.json() as Promise<T>;
+}
+
+async function getJson<T>(path: string, token: string): Promise<T> {
+  const response = await fetch(`${API_URL}${path}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+
+  if (!response.ok) {
+    throw new ApiError(await parseErrorMessage(response));
+  }
+
+  return response.json() as Promise<T>;
+}
+
+export function registerUser(email: string, password: string): Promise<AccessTokenResult> {
+  return postJson<AccessTokenResult>('/auth/register', { email, password });
+}
+
+export function loginUser(email: string, password: string): Promise<AccessTokenResult> {
+  return postJson<AccessTokenResult>('/auth/login', { email, password });
+}
+
+export function fetchMeetings(
+  token: string,
+  options?: { limit?: number },
+): Promise<MeetingResponse[]> {
+  const query = options?.limit ? `?limit=${options.limit}` : '';
+  return getJson<MeetingResponse[]>(`/meetings${query}`, token);
+}
+
+export function getStoredAccessToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  return localStorage.getItem(ACCESS_TOKEN_STORAGE_KEY);
+}
+
+export function storeAccessToken(token: string): void {
+  localStorage.setItem(ACCESS_TOKEN_STORAGE_KEY, token);
+}
+
+export function clearAccessToken(): void {
+  localStorage.removeItem(ACCESS_TOKEN_STORAGE_KEY);
+}
+
+export function getEmailFromAccessToken(token: string): string | null {
+  const payload = token.split('.')[1];
+  if (!payload) return null;
+
+  try {
+    const base64 = payload.replace(/-/g, '+').replace(/_/g, '/');
+    const json = atob(base64);
+    const decoded: unknown = JSON.parse(json);
+    return typeof decoded === 'object' && decoded !== null && 'email' in decoded
+      ? String((decoded as { email: unknown }).email)
+      : null;
+  } catch {
+    return null;
+  }
+}

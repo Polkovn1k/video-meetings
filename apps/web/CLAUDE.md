@@ -15,14 +15,39 @@ There is no test setup in this app yet.
 
 ## Architecture
 
-Next.js App Router project (`next` 16, React 19), currently a default `create-next-app` scaffold with no custom business logic:
+Next.js App Router project (`next` 16, React 19), built on the `create-next-app` scaffold:
 
 - `src/app/layout.tsx` — root layout
-- `src/app/page.tsx` — home page
-- `src/app/globals.css`, `src/app/page.module.css` — styling (global CSS + CSS Modules)
+- `src/app/page.tsx` — home/dashboard page (`"use client"`); guarded route — reads the stored JWT via `useState`/`getStoredAccessToken` (see hydration note below), redirects to `/login` if absent or if `fetchMeetings` returns an `ApiError` (401), shows the current user's email (decoded from the JWT via `getEmailFromAccessToken`) and a "Выйти" button (`clearAccessToken` + redirect to `/login`), and lists the 3 most recent meetings fetched from `GET /meetings?limit=3` (sorting and the limit are applied server-side, not in the browser), with `Skeleton` loading state and an empty state
+- `src/app/login/page.tsx` — login page (`"use client"`); HeroUI `Form`/`TextField`/`Card` collecting email + password, submits via `loginUser` in `src/lib/api.ts`, stores the returned JWT (`storeAccessToken`) and redirects to `/` on success; links to `/register`
+- `src/app/register/page.tsx` — registration page (`"use client"`); HeroUI `Form`/`TextField`/`Card` collecting email + password + confirm-password, client-side password-match validation, submits via `registerUser` in `src/lib/api.ts`, stores the returned JWT (`storeAccessToken`) and redirects to `/` on success; links to `/login`
+- `src/lib/api.ts` — thin fetch client for `apps/api`: `API_URL` from `NEXT_PUBLIC_API_URL` (default `http://localhost:3001`), `ApiError` for failed requests, translates known API error messages to Russian for display. Exposes `registerUser`/`loginUser`/`fetchMeetings` (authenticated `GET /meetings`, optional `{ limit }` forwarded as a `?limit=` query param), plus `localStorage` helpers for the `accessToken` (`getStoredAccessToken`, `storeAccessToken`, `clearAccessToken`) and `getEmailFromAccessToken` (decodes the `email` claim from the JWT payload client-side, no API round-trip)
+- `src/app/globals.css` — global styling (Tailwind + HeroUI imports)
 - `next.config.ts` — Next.js config (currently empty/default)
+- `postcss.config.mjs` — Tailwind CSS v4 PostCSS plugin
 
 Uses TypeScript and ESLint (`eslint-config-next`).
+
+### Auth-guarded pages and hydration
+
+`localStorage` isn't available during SSR, so any page that reads `accessToken` on mount (currently `src/app/page.tsx`) must render the same (logged-out) output on the server and on the client's first paint, then re-render once mounted — otherwise Next.js throws a hydration mismatch, or (if the read happens in a `useState` lazy initializer) a `ReferenceError: localStorage is not defined` during SSR. The pattern used: a `hydrated` boolean state flipped to `true` inside a `useEffect` via `queueMicrotask` (calling `setState` synchronously in the effect body trips this repo's `react-hooks/set-state-in-effect` lint rule), and the token/email are only read once `hydrated` is `true`. Follow the same pattern for any new page that needs to branch on `accessToken` during the initial render.
+
+### Environment variables (`apps/web/.env.local`, see root `.env.example`)
+
+- `NEXT_PUBLIC_API_URL` — base URL of `apps/api` (defaults to `http://localhost:3001` in `src/lib/api.ts` if unset)
+
+### UI library
+
+[HeroUI v3](https://heroui.com) (`@heroui/react`) is available for components, built on Tailwind CSS v4 and React Aria. No `<HeroUIProvider>` is needed in v3. Tailwind and HeroUI styles are imported in `src/app/globals.css` (`@import 'tailwindcss'` then `@import '@heroui/styles'`). Components use the compound pattern (e.g. `Card.Header`) and `onPress` instead of `onClick`. Fetch up-to-date docs with the `heroui-react` skill before using a component rather than relying on prior knowledge.
+
+## Mandatory UI-change verification
+
+For any UI change (new component, layout change, styling change, etc.), the task is only considered done after the change has been:
+
+1. Visually tested in a browser (run and checked on the actual page — e.g. via the `run` skill or Playwright MCP), not just built/type-checked.
+2. Reviewed with the `ui-ux-pro-max` skill (consistency with style, colors, typography, UX guidelines, etc.).
+
+Without both steps, the task must not be marked complete.
 
 ## Keeping docs in sync
 
