@@ -9,7 +9,7 @@ This is an npm workspaces monorepo with two apps:
 - `apps/web` — Next.js frontend (see `apps/web/CLAUDE.md`)
 - `apps/api` — NestJS backend (see `apps/api/CLAUDE.md`)
 
-Both apps are currently near-default scaffolds (create-next-app / Nest CLI starter) with no custom business logic yet.
+`apps/web` has a registration page (`/register`) built with HeroUI that calls `apps/api`'s auth endpoints; the rest is still the default `create-next-app` scaffold. `apps/api` has a Postgres/Prisma-backed auth module (registration + login), CORS enabled for `apps/web` (`WEB_URL`, defaults to `http://localhost:3000`), and a JWT-guarded meetings module (create/list/get); see `apps/api/CLAUDE.md` and `apps/web/CLAUDE.md` for details.
 
 ## Common commands (run from repo root)
 
@@ -32,6 +32,10 @@ Per-app commands (tests, single-test runs, etc.) are documented in each app's ow
 
 - Workspaces are defined via the root `package.json` (`workspaces: ["apps/*"]`); install dependencies from the repo root with `npm install`, not inside individual `apps/*` directories.
 - Prettier is configured at the root and applies across both workspaces.
+
+## Screenshots
+
+Screenshots taken while testing (e.g. via Playwright) must be saved to `screenshots/` at the repo root, not the root directory itself. This folder is gitignored.
 
 ## Keeping docs in sync
 
