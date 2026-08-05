@@ -25,14 +25,73 @@ To run a single unit test file: `npx jest <path-to-spec>` (e.g. `npx jest src/ap
 
 ## Architecture
 
-NestJS project, currently a default Nest CLI starter with a single root module — no custom business logic yet.
+NestJS project backed by PostgreSQL via Prisma ORM.
 
-- `src/main.ts` — bootstraps the app via `NestFactory.create(AppModule)`, listens on `process.env.PORT ?? 3001`
-- `src/app.module.ts` — root module, wires `AppController` + `AppService`
-- `src/app.controller.ts` / `src/app.service.ts` — default controller/service pair
-- `test/` — e2e tests (separate Jest config from unit tests, which run via the `jest` block in `package.json` with `rootDir: src`)
+- `src/main.ts` — bootstraps the app via `NestFactory.create(AppModule)`, applies a global `ValidationPipe` (`whitelist: true, transform: true`), enables CORS for `WEB_URL` (via `ConfigService`, so `apps/web` can call the API from the browser), listens on `PORT`.
+- `src/config/env.validation.ts` — Joi schema for environment variables (`NODE_ENV`, `PORT`, `DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `WEB_URL`); wired into `ConfigModule.forRoot({ isGlobal: true, validationSchema })` in `app.module.ts`, so the process fails fast at startup with a clear error if config is missing or malformed, instead of failing later on first use (e.g. an unset `JWT_SECRET` silently signing tokens with `undefined`). All modules read config via injected `ConfigService`, not `process.env` directly.
+- `src/app.module.ts` — root module, wires `ConfigModule`, `PrismaModule`, `AuthModule`, `MeetingsModule`, `AppController` + `AppService`
+- `src/prisma/` — `PrismaService` (extends `PrismaClient`, connects via the `@prisma/adapter-pg` driver adapter using `DATABASE_URL` from `ConfigService`) and `PrismaModule` (`@Global`, exports `PrismaService`). `PrismaService` is only ever injected from `infrastructure/` repository implementations — no controller, command/query handler, or application service touches it directly.
+- **Layering.** Each feature module (`users`, `meetings`) follows the same shape: `domain/` (entities + repository interfaces + domain errors + domain events, no Prisma/Nest-HTTP imports except `AggregateRoot`/`bcrypt` where noted below), `infrastructure/` (Prisma-backed repository implementations, the only place `PrismaService` and `@prisma/client` types are used), `events/handlers/` (`@nestjs/cqrs` event handlers), and CQRS `commands/`/`queries/` wiring the two together. Command/query handlers depend on repository _interfaces_ (injected via a `Symbol` token), never on `PrismaService`.
+- `src/users/` — owns the `User` entity; `AuthModule` depends on it and never touches user persistence directly, since user profile/lookup concerns (and future ones, e.g. email changes or linking meeting participants to accounts) belong to a module of their own, not to authentication.
+  - `domain/user.entity.ts` (`User extends AggregateRoot`) — `passwordHash` is a private field, never exposed outside the entity. `User.register(id, email, password)` hashes the password (bcrypt) and applies a `UserRegisteredEvent`; `User.fromPersistence(...)` reconstructs from a DB row; `verifyPassword(password)` delegates the bcrypt comparison so callers never import bcrypt themselves; `toPersistence()` is the one seam that lets the infrastructure layer read the hash to store it.
+  - `domain/users.repository.ts` — `UsersRepository` interface (`findByEmail`, `findById`, `create`) + `USERS_REPOSITORY` DI token.
+  - `domain/user-already-exists.error.ts` — domain-level error thrown by the repository on a unique-constraint race (see below), independent of any Prisma/HTTP type.
+  - `domain/events/user-registered.event.ts` — `UserRegisteredEvent`.
+  - `infrastructure/prisma-users.repository.ts` (`PrismaUsersRepository`) — implements `UsersRepository` via `PrismaService`; `create()` catches the Prisma unique-constraint violation (`Prisma.PrismaClientKnownRequestError` code `P2002`) and rethrows it as `UserAlreadyExistsError`, keeping the Prisma error code out of the application layer.
+  - `events/handlers/user-registered.handler.ts` — `@EventsHandler(UserRegisteredEvent)`, currently just logs; the seam where welcome-email/onboarding side effects would attach later without touching `UsersService`.
+  - `users.service.ts` (`UsersService`) — the narrow interface `UsersModule` exports. `register(email, password)` checks uniqueness (fast path), builds the `User` via `EventPublisher.mergeObjectContext` so the aggregate can publish its event, persists it, and turns both the fast-path check and a `UserAlreadyExistsError` race into the same `ConflictException`. `findByEmail(email)` is the only other exposed method.
+  - `users.module.ts` — imports `CqrsModule`, provides `UsersService` + `{ provide: USERS_REPOSITORY, useClass: PrismaUsersRepository }` + the event handler, exports only `UsersService` (not the repository).
+- `src/auth/` — authentication only (token issuance/verification); user lookup/creation is delegated to `UsersModule`. Built with `@nestjs/cqrs`.
+  - `AuthController` (`POST /auth/register`, `POST /auth/login`) only dispatches to the `CommandBus` — no business logic. Both register and login are commands (login issues a JWT, which is a side effect, so it's not modeled as a query even though it's HTTP `POST` with no persisted state change).
+  - `commands/register.command.ts` + `commands/handlers/register.handler.ts` (`RegisterHandler`) — calls `UsersService.register`, then issues the access token.
+  - `commands/login.command.ts` + `commands/handlers/login.handler.ts` (`LoginHandler`) — calls `UsersService.findByEmail`, then `user.verifyPassword(password)`; throws 401 if the user doesn't exist or the password is wrong.
+  - `access-token.service.ts` (`AccessTokenService`) — shared by both handlers, signs the JWT (`sub` + `email` claims) via `@nestjs/jwt` and returns the raw token `string`; it has no opinion on the HTTP response shape.
+  - `authenticated-user.ts` — the `AuthenticatedUser` (`{ id, email }`) type shared by `jwt-auth.guard.ts`, `current-user.decorator.ts`, and `meetings.controller.ts`; declared here (not inside the guard) so consumers depend on a plain shared type instead of a guard's internals.
+  - `jwt-auth.guard.ts` (`JwtAuthGuard`) — verifies the `Authorization: Bearer <token>` header via `JwtService` and attaches `request.user = { id, email }`; throws 401 if missing/invalid.
+  - `current-user.decorator.ts` (`@CurrentUser()`) — param decorator that reads `request.user` set by `JwtAuthGuard`.
+  - `dto/register.dto.ts` + `dto/login.dto.ts` — class-validator (`email` must be a valid email, `password` min length 6).
+  - `dto/auth-response.dto.ts` (`AuthResponseDto`) — the `{ accessToken: string }` HTTP response contract; both command handlers wrap `AccessTokenService.issue(...)`'s raw string in this DTO before returning it, so the response shape is owned by the transport layer, not by the JWT-signing service.
+  - Both endpoints return `AuthResponseDto` (`{ accessToken: string }`). Register returns 409 if the email is already taken (checked up front, and again as a race-safe fallback if two registrations for the same email land concurrently); login returns 401 for an unknown email or wrong password.
+  - `auth.module.ts` imports `CqrsModule`, `UsersModule`, and `JwtModule.registerAsync` (via `ConfigService`, so `JWT_SECRET`/`JWT_EXPIRES_IN` are resolved after config validation, not at module-import time); registers the command handlers as providers alongside `AccessTokenService` and `JwtAuthGuard`; exports `JwtModule` + `JwtAuthGuard` so other modules can guard routes without redeclaring JWT config.
+- `src/meetings/` — meetings CRUD (create/list/get), built with `@nestjs/cqrs`, all routes behind `@UseGuards(JwtAuthGuard)`. Write and read paths use separate repository interfaces (CQRS taken to its read/write-model conclusion, without a separate read database):
+  - `domain/meeting.entity.ts` (`Meeting extends AggregateRoot`) — `Meeting.schedule(...)` is the only way to construct one; it enforces the domain invariants (date not in the past, at least one participant — deliberately not duplicated as DTO validators, since DTO validation is about request _format_ and this is a business rule) and applies a `MeetingCreatedEvent`. There's no `fromPersistence`: the domain entity is write-only, because reads go through the projection below instead of reconstructing entities.
+  - `domain/invalid-meeting.error.ts` — thrown by `Meeting.schedule` on an invariant violation; `CreateMeetingHandler` maps it to a 400.
+  - `domain/meetings-write.repository.ts` — `MeetingsWriteRepository` interface (`save(meeting: Meeting)`) + `MEETINGS_WRITE_REPOSITORY` token.
+  - `domain/meetings-read.repository.ts` — `MeetingsReadRepository` interface (`findMany(ownerId, limit?)`, `findOne(id, ownerId)`) + `MEETINGS_READ_REPOSITORY` token; returns `read-model/meeting-projection.ts`'s `MeetingProjection` (a flat `{ id, title, date, participants }`), not a `Meeting` entity.
+  - `domain/events/meeting-created.event.ts` — `MeetingCreatedEvent`.
+  - `infrastructure/prisma-meetings-write.repository.ts` / `infrastructure/prisma-meetings-read.repository.ts` — the only files in this module that import `PrismaService` or `@prisma/client` types.
+  - `events/handlers/meeting-created.handler.ts` — `@EventsHandler(MeetingCreatedEvent)`, currently just logs; the seam for future participant-invitation side effects.
+  - `MeetingsController` (`POST /meetings`, `GET /meetings`, `GET /meetings/:id`) — reads the caller via `@CurrentUser()`, dispatches to the bus, and does the domain↔transport mapping: parses the DTO's ISO date string into a `Date` before building `CreateMeetingCommand` (so the command's contract is `Date`, not a wire format), and maps whatever the bus returns (`Meeting` entity or `MeetingProjection`) to `MeetingResponse` via `toMeetingResponse`.
+  - `commands/create-meeting.command.ts` (`date: Date`) + `commands/handlers/create-meeting.handler.ts` (`CreateMeetingHandler`) — builds the `Meeting` via `Meeting.schedule`, merges it with `EventPublisher` so its event can be published, persists via `MeetingsWriteRepository`, returns the entity.
+  - `queries/list-meetings.query.ts` + `queries/handlers/list-meetings.handler.ts` (`ListMeetingsHandler`) — reads via `MeetingsReadRepository.findMany`, ordered by `date` descending; accepts an optional `limit` (from `dto/list-meetings.dto.ts`, `GET /meetings?limit=`, validated 1-100) so "N most recent meetings" is a query concern, not something the frontend sorts/slices client-side.
+  - `queries/get-meeting.query.ts` + `queries/handlers/get-meeting.handler.ts` (`GetMeetingHandler`) — reads via `MeetingsReadRepository.findOne`; throws 404 if not found (including when it belongs to another user, to avoid leaking existence).
+  - `dto/create-meeting.dto.ts` — class-validator (`title` non-empty string, `date` ISO date string, `participants` array of email strings — an empty array passes DTO validation on purpose; the domain rejects it).
+  - `meeting-response.ts` (`toMeetingResponse`) — maps any `{ id, title, date: Date, participants }`-shaped object (entity or projection) to the API response shape (`date` as an ISO string); has no dependency on Prisma or the domain layer, so a Prisma column rename can't silently change the API contract.
+  - `meetings.module.ts` imports `CqrsModule` and `AuthModule` (for `JwtAuthGuard`), registers the command/query/event handlers and both repository bindings (`useClass` against the `Prisma*Repository` implementations) as providers.
+- `prisma/schema.prisma` — Prisma schema: `User` (`id`, `email` unique, `passwordHash`, timestamps, `meetings` relation) and `Meeting` (`id`, `title`, `date`, `participants` string array, `ownerId` FK to `User`, timestamps, indexed on `ownerId` since all meeting queries filter by it); `prisma/migrations/` holds applied migrations
+- `prisma.config.ts` — Prisma CLI config (Prisma 7 no longer reads `datasource.url` from the schema file); loads `DATABASE_URL` from `.env` via `dotenv/config`
+- `test/` — e2e tests (separate Jest config from unit tests, which run via the `jest` block in `package.json` with `rootDir: src`). `test/jest-e2e.setup.ts` loads `apps/api/.env` (via `setupFiles` in `jest-e2e.json`) so tests hit the real Postgres DB from `docker-compose.yml` at the repo root; e2e tests avoid needing DB cleanup between runs by generating a unique email per test.
 
 As real modules are added, follow standard Nest structure: one module per feature/domain, each with its own controller/service/module file, registered in `AppModule`'s `imports`.
+
+### Environment variables (`apps/api/.env`, see root `.env.example`)
+
+Validated at startup by `src/config/env.validation.ts` (Joi) — the process exits immediately with a descriptive error if any of these are missing or malformed, rather than failing later on first use.
+
+- `DATABASE_URL` — Postgres connection string (matches `docker-compose.yml` at the repo root); required
+- `JWT_SECRET` — HMAC secret for signing access tokens; required
+- `JWT_EXPIRES_IN` — access token TTL (`ms`-style string, e.g. `1h`); defaults to `1h`
+- `WEB_URL` — origin allowed by CORS; defaults to `http://localhost:3000`
+- `PORT` — HTTP port to listen on; defaults to `3001`
+- `NODE_ENV` — `development` | `production` | `test`; defaults to `development`
+
+### Prisma commands (run from `apps/api`)
+
+```bash
+npx prisma migrate dev --name <name>   # create + apply a migration (dev DB must be reachable)
+npx prisma generate                    # regenerate the Prisma Client (runs automatically after install)
+npx prisma studio                      # browse the DB
+```
 
 ## Keeping docs in sync
 
