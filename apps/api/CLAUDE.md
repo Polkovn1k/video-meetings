@@ -96,3 +96,7 @@ npx prisma studio                      # browse the DB
 ## Keeping docs in sync
 
 When a change alters this app's architecture (new modules, new external integrations/DB, changed bootstrap/config, changed relationship with `apps/web`), update this file in the same change — not as a follow-up.
+
+## File upload
+
+Use this research for it: @docs/research-meeting-file-upload-storage-and-display.md
