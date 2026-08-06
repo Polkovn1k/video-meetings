@@ -1,0 +1,212 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { INestApplication, ValidationPipe } from '@nestjs/common';
+import request from 'supertest';
+import { App } from 'supertest/types';
+import { randomUUID } from 'crypto';
+import { readdir, rm } from 'fs/promises';
+import { join, resolve } from 'path';
+import { AppModule } from './../src/app.module';
+
+interface MeetingResponseBody {
+  id: string;
+}
+
+interface MeetingFileResponseBody {
+  id: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  uploadedAt: string;
+}
+
+const uploadRoot = resolve(__dirname, '../.uploads-e2e');
+const tmpDir = join(uploadRoot, 'tmp');
+
+function uniqueEmail(): string {
+  return `meeting-files-e2e-${randomUUID()}@example.com`;
+}
+
+describe('Meeting files (e2e)', () => {
+  let app: INestApplication<App>;
+
+  beforeAll(async () => {
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+
+    app = moduleFixture.createNestApplication();
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
+    await app.init();
+  });
+
+  afterAll(async () => {
+    await app.close();
+    await rm(uploadRoot, { recursive: true, force: true });
+  });
+
+  async function registerAndGetToken(): Promise<string> {
+    const response = await request(app.getHttpServer())
+      .post('/auth/register')
+      .send({ email: uniqueEmail(), password: 'correct-horse-battery-staple' })
+      .expect(201);
+
+    return (response.body as { accessToken: string }).accessToken;
+  }
+
+  async function createMeeting(token: string): Promise<string> {
+    const response = await request(app.getHttpServer())
+      .post('/meetings')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        title: 'Sprint planning',
+        date: '2030-09-01T10:00:00.000Z',
+        participants: ['alice@example.com'],
+      })
+      .expect(201);
+
+    return (response.body as MeetingResponseBody).id;
+  }
+
+  async function tmpDirFileCount(): Promise<number> {
+    try {
+      const entries = await readdir(tmpDir);
+      return entries.length;
+    } catch {
+      return 0;
+    }
+  }
+
+  describe('POST /meetings/:id/files', () => {
+    it('rejects requests without an access token', async () => {
+      await request(app.getHttpServer())
+        .post(`/meetings/${randomUUID()}/files`)
+        .attach('file', Buffer.from('hello'), 'notes.txt')
+        .expect(401);
+    });
+
+    it('uploads a valid file and it appears in the list', async () => {
+      const token = await registerAndGetToken();
+      const meetingId = await createMeeting(token);
+
+      const uploadResponse = await request(app.getHttpServer())
+        .post(`/meetings/${meetingId}/files`)
+        .set('Authorization', `Bearer ${token}`)
+        .attach('file', Buffer.from('hello world'), {
+          filename: 'notes.txt',
+          contentType: 'text/plain',
+        })
+        .expect(201);
+
+      const uploaded = uploadResponse.body as MeetingFileResponseBody;
+      expect(uploaded.name).toBe('notes.txt');
+      expect(uploaded.mimeType).toBe('text/plain');
+      expect(uploaded.sizeBytes).toBe(Buffer.byteLength('hello world'));
+
+      const listResponse = await request(app.getHttpServer())
+        .get(`/meetings/${meetingId}/files`)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+
+      const files = listResponse.body as MeetingFileResponseBody[];
+      expect(files).toHaveLength(1);
+      expect(files[0].id).toBe(uploaded.id);
+      expect(files[0].name).toBe('notes.txt');
+      expect(typeof files[0].uploadedAt).toBe('string');
+    });
+
+    it('rejects an unsupported file format and does not create a DB record or a file on disk', async () => {
+      const token = await registerAndGetToken();
+      const meetingId = await createMeeting(token);
+      const tmpCountBefore = await tmpDirFileCount();
+
+      await request(app.getHttpServer())
+        .post(`/meetings/${meetingId}/files`)
+        .set('Authorization', `Bearer ${token}`)
+        .attach('file', Buffer.from('binary'), {
+          filename: 'malware.exe',
+          contentType: 'application/x-msdownload',
+        })
+        .expect(400);
+
+      const listResponse = await request(app.getHttpServer())
+        .get(`/meetings/${meetingId}/files`)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+
+      expect(listResponse.body).toEqual([]);
+      await expect(readdir(join(uploadRoot, 'meetings', meetingId))).rejects.toThrow();
+      expect(await tmpDirFileCount()).toBe(tmpCountBefore);
+    });
+
+    it('rejects a file exceeding the maximum allowed size', async () => {
+      const token = await registerAndGetToken();
+      const meetingId = await createMeeting(token);
+
+      const oversizedBuffer = Buffer.alloc(6 * 1024 * 1024, 'a');
+
+      await request(app.getHttpServer())
+        .post(`/meetings/${meetingId}/files`)
+        .set('Authorization', `Bearer ${token}`)
+        .attach('file', oversizedBuffer, { filename: 'big.txt', contentType: 'text/plain' })
+        .expect(413);
+
+      const listResponse = await request(app.getHttpServer())
+        .get(`/meetings/${meetingId}/files`)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+
+      expect(listResponse.body).toEqual([]);
+    });
+
+    it('returns 404 when uploading to a meeting owned by another user', async () => {
+      const ownerToken = await registerAndGetToken();
+      const otherToken = await registerAndGetToken();
+      const meetingId = await createMeeting(ownerToken);
+
+      await request(app.getHttpServer())
+        .post(`/meetings/${meetingId}/files`)
+        .set('Authorization', `Bearer ${otherToken}`)
+        .attach('file', Buffer.from('hello'), { filename: 'notes.txt', contentType: 'text/plain' })
+        .expect(404);
+    });
+
+    it('returns 404 when uploading to a meeting that does not exist', async () => {
+      const token = await registerAndGetToken();
+
+      await request(app.getHttpServer())
+        .post(`/meetings/${randomUUID()}/files`)
+        .set('Authorization', `Bearer ${token}`)
+        .attach('file', Buffer.from('hello'), { filename: 'notes.txt', contentType: 'text/plain' })
+        .expect(404);
+    });
+  });
+
+  describe('GET /meetings/:id/files', () => {
+    it('rejects requests without an access token', async () => {
+      await request(app.getHttpServer()).get(`/meetings/${randomUUID()}/files`).expect(401);
+    });
+
+    it('returns an empty list for a meeting with no files', async () => {
+      const token = await registerAndGetToken();
+      const meetingId = await createMeeting(token);
+
+      const response = await request(app.getHttpServer())
+        .get(`/meetings/${meetingId}/files`)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+
+      expect(response.body).toEqual([]);
+    });
+
+    it('returns 404 for the file list of a meeting owned by another user', async () => {
+      const ownerToken = await registerAndGetToken();
+      const otherToken = await registerAndGetToken();
+      const meetingId = await createMeeting(ownerToken);
+
+      await request(app.getHttpServer())
+        .get(`/meetings/${meetingId}/files`)
+        .set('Authorization', `Bearer ${otherToken}`)
+        .expect(404);
+    });
+  });
+});

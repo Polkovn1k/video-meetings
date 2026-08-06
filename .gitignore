@@ -7,6 +7,10 @@ apps/web/out/
 apps/api/dist/
 coverage/
 
+# uploaded meeting files (local disk storage)
+apps/api/uploads/
+apps/api/.uploads-e2e/
+
 # env files
 .env
 .env*.local
