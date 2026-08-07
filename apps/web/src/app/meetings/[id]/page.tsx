@@ -14,14 +14,7 @@ import {
   type MeetingFileResponse,
   type MeetingResponse,
 } from '@/lib/api';
-
-const dateFormatter = new Intl.DateTimeFormat('ru-RU', {
-  day: 'numeric',
-  month: 'long',
-  year: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-});
+import { dateFormatter } from '@/lib/format';
 
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} Б`;
@@ -45,6 +38,16 @@ export default function MeetingPage() {
   const [meetingError, setMeetingError] = useState<string | null>(null);
   const [files, setFiles] = useState<MeetingFileResponse[] | null>(null);
   const [filesError, setFilesError] = useState<string | null>(null);
+  const [loadedMeetingId, setLoadedMeetingId] = useState(meetingId);
+  const token = hydrated ? getStoredAccessToken() : null;
+
+  if (meetingId !== loadedMeetingId) {
+    setLoadedMeetingId(meetingId);
+    setMeeting(null);
+    setMeetingError(null);
+    setFiles(null);
+    setFilesError(null);
+  }
 
   useEffect(() => {
     queueMicrotask(() => setHydrated(true));
@@ -53,7 +56,6 @@ export default function MeetingPage() {
   useEffect(() => {
     if (!hydrated) return;
 
-    const token = getStoredAccessToken();
     if (!token) {
       router.replace('/login');
       return;
@@ -88,9 +90,9 @@ export default function MeetingPage() {
         }
         setFilesError('Не удалось загрузить вложения. Попробуйте ещё раз.');
       });
-  }, [router, hydrated, meetingId]);
+  }, [router, hydrated, token, meetingId]);
 
-  if (!hydrated) {
+  if (!hydrated || !token) {
     return null;
   }
 

@@ -12,16 +12,9 @@ import {
   getStoredAccessToken,
   type MeetingResponse,
 } from '@/lib/api';
+import { dateFormatter } from '@/lib/format';
 
 const RECENT_MEETINGS_LIMIT = 3;
-
-const dateFormatter = new Intl.DateTimeFormat('ru-RU', {
-  day: 'numeric',
-  month: 'long',
-  year: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-});
 
 export default function Home() {
   const router = useRouter();
