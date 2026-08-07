@@ -223,4 +223,150 @@ describe('Meeting files (e2e)', () => {
         .expect(404);
     });
   });
+
+  async function uploadFile(token: string, meetingId: string): Promise<MeetingFileResponseBody> {
+    const response = await request(app.getHttpServer())
+      .post(`/meetings/${meetingId}/files`)
+      .set('Authorization', `Bearer ${token}`)
+      .attach('file', Buffer.from('hello world'), {
+        filename: 'notes.txt',
+        contentType: 'text/plain',
+      })
+      .expect(201);
+
+    return response.body as MeetingFileResponseBody;
+  }
+
+  describe('GET /meetings/:id/files/:fileId', () => {
+    it('rejects requests without an access token', async () => {
+      await request(app.getHttpServer())
+        .get(`/meetings/${randomUUID()}/files/${randomUUID()}`)
+        .expect(401);
+    });
+
+    it('downloads a file with the correct name and content', async () => {
+      const token = await registerAndGetToken();
+      const meetingId = await createMeeting(token);
+      const uploaded = await uploadFile(token, meetingId);
+
+      const response = await request(app.getHttpServer())
+        .get(`/meetings/${meetingId}/files/${uploaded.id}`)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+
+      expect(response.text).toBe('hello world');
+      expect(response.headers['content-disposition']).toContain('notes.txt');
+    });
+
+    it('returns 404 when downloading a file that does not exist', async () => {
+      const token = await registerAndGetToken();
+      const meetingId = await createMeeting(token);
+
+      await request(app.getHttpServer())
+        .get(`/meetings/${meetingId}/files/${randomUUID()}`)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(404);
+    });
+
+    it('returns 404 when downloading a file from a meeting owned by another user', async () => {
+      const ownerToken = await registerAndGetToken();
+      const otherToken = await registerAndGetToken();
+      const meetingId = await createMeeting(ownerToken);
+      const uploaded = await uploadFile(ownerToken, meetingId);
+
+      await request(app.getHttpServer())
+        .get(`/meetings/${meetingId}/files/${uploaded.id}`)
+        .set('Authorization', `Bearer ${otherToken}`)
+        .expect(404);
+    });
+  });
+
+  describe('DELETE /meetings/:id/files/:fileId', () => {
+    it('rejects requests without an access token', async () => {
+      await request(app.getHttpServer())
+        .delete(`/meetings/${randomUUID()}/files/${randomUUID()}`)
+        .expect(401);
+    });
+
+    it('deletes a file from the list, the database and disk', async () => {
+      const token = await registerAndGetToken();
+      const meetingId = await createMeeting(token);
+      const uploaded = await uploadFile(token, meetingId);
+
+      await request(app.getHttpServer())
+        .delete(`/meetings/${meetingId}/files/${uploaded.id}`)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(204);
+
+      const listResponse = await request(app.getHttpServer())
+        .get(`/meetings/${meetingId}/files`)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+      expect(listResponse.body).toEqual([]);
+
+      await request(app.getHttpServer())
+        .get(`/meetings/${meetingId}/files/${uploaded.id}`)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(404);
+
+      const entries = await readdir(join(uploadRoot, 'meetings', meetingId)).catch(() => []);
+      expect(entries).toHaveLength(0);
+    });
+
+    it('handles concurrent delete requests for the same file idempotently', async () => {
+      const token = await registerAndGetToken();
+      const meetingId = await createMeeting(token);
+      const uploaded = await uploadFile(token, meetingId);
+
+      const [first, second] = await Promise.all([
+        request(app.getHttpServer())
+          .delete(`/meetings/${meetingId}/files/${uploaded.id}`)
+          .set('Authorization', `Bearer ${token}`),
+        request(app.getHttpServer())
+          .delete(`/meetings/${meetingId}/files/${uploaded.id}`)
+          .set('Authorization', `Bearer ${token}`),
+      ]);
+
+      // Whichever request loses the race gets a 404 (or a 204, if the delete
+      // is treated as already-idempotent), but neither ever surfaces a 500.
+      expect([first.status, second.status]).toContain(204);
+      for (const status of [first.status, second.status]) {
+        expect([204, 404]).toContain(status);
+      }
+
+      const listResponse = await request(app.getHttpServer())
+        .get(`/meetings/${meetingId}/files`)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+      expect(listResponse.body).toEqual([]);
+    });
+
+    it('returns 404 when deleting a file that does not exist', async () => {
+      const token = await registerAndGetToken();
+      const meetingId = await createMeeting(token);
+
+      await request(app.getHttpServer())
+        .delete(`/meetings/${meetingId}/files/${randomUUID()}`)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(404);
+    });
+
+    it('returns 404 when deleting a file from a meeting owned by another user', async () => {
+      const ownerToken = await registerAndGetToken();
+      const otherToken = await registerAndGetToken();
+      const meetingId = await createMeeting(ownerToken);
+      const uploaded = await uploadFile(ownerToken, meetingId);
+
+      await request(app.getHttpServer())
+        .delete(`/meetings/${meetingId}/files/${uploaded.id}`)
+        .set('Authorization', `Bearer ${otherToken}`)
+        .expect(404);
+
+      const listResponse = await request(app.getHttpServer())
+        .get(`/meetings/${meetingId}/files`)
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .expect(200);
+      expect(listResponse.body).toHaveLength(1);
+    });
+  });
 });

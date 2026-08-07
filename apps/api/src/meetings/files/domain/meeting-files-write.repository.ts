@@ -13,4 +13,5 @@ export interface MeetingFileInput {
 
 export interface MeetingFilesWriteRepository {
   save(file: MeetingFileInput): Promise<MeetingFileProjection>;
+  remove(fileId: string): Promise<void>;
 }

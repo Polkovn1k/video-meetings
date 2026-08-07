@@ -17,13 +17,21 @@ import { MEETING_FILES_WRITE_REPOSITORY } from './files/domain/meeting-files-wri
 import { PrismaMeetingFilesReadRepository } from './files/infrastructure/prisma-meeting-files-read.repository';
 import { PrismaMeetingFilesWriteRepository } from './files/infrastructure/prisma-meeting-files-write.repository';
 import { FileStorageService } from './files/infrastructure/file-storage.service';
+import { MeetingFileAccessService } from './files/meeting-file-access.service';
 import { createMulterOptions } from './files/infrastructure/multer-options.factory';
 import { UploadMeetingFileHandler } from './files/commands/handlers/upload-meeting-file.handler';
+import { DeleteMeetingFileHandler } from './files/commands/handlers/delete-meeting-file.handler';
 import { ListMeetingFilesHandler } from './files/queries/handlers/list-meeting-files.handler';
+import { GetMeetingFileHandler } from './files/queries/handlers/get-meeting-file.handler';
 import { PayloadTooLargeExceptionFilter } from './files/infrastructure/payload-too-large.filter';
 
-const CommandHandlers = [CreateMeetingHandler, UploadMeetingFileHandler];
-const QueryHandlers = [ListMeetingsHandler, GetMeetingHandler, ListMeetingFilesHandler];
+const CommandHandlers = [CreateMeetingHandler, UploadMeetingFileHandler, DeleteMeetingFileHandler];
+const QueryHandlers = [
+  ListMeetingsHandler,
+  GetMeetingHandler,
+  ListMeetingFilesHandler,
+  GetMeetingFileHandler,
+];
 const EventHandlers = [MeetingCreatedHandler];
 
 @Module({
@@ -41,6 +49,7 @@ const EventHandlers = [MeetingCreatedHandler];
     ...QueryHandlers,
     ...EventHandlers,
     FileStorageService,
+    MeetingFileAccessService,
     PayloadTooLargeExceptionFilter,
     { provide: MEETINGS_WRITE_REPOSITORY, useClass: PrismaMeetingsWriteRepository },
     { provide: MEETINGS_READ_REPOSITORY, useClass: PrismaMeetingsReadRepository },
