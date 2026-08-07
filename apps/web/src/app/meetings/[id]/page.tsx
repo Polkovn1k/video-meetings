@@ -17,19 +17,7 @@ import {
   type MeetingFileResponse,
   type MeetingResponse,
 } from '@/lib/api';
-import { dateFormatter } from '@/lib/format';
-
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} Б`;
-  const units = ['КБ', 'МБ', 'ГБ'];
-  let value = bytes / 1024;
-  let unitIndex = 0;
-  while (value >= 1024 && unitIndex < units.length - 1) {
-    value /= 1024;
-    unitIndex += 1;
-  }
-  return `${value.toFixed(1)} ${units[unitIndex]}`;
-}
+import { dateFormatter, formatFileSize } from '@/lib/format';
 
 export default function MeetingPage() {
   const router = useRouter();
@@ -55,6 +43,11 @@ export default function MeetingPage() {
   const [deletingFileId, setDeletingFileId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const fileAwaitingDelete = files?.find((file) => file.id === confirmDeleteFileId) ?? null;
+
+  const loadedMeetingIdRef = useRef(loadedMeetingId);
+  useEffect(() => {
+    loadedMeetingIdRef.current = loadedMeetingId;
+  }, [loadedMeetingId]);
 
   if (meetingId !== loadedMeetingId) {
     setLoadedMeetingId(meetingId);
@@ -121,6 +114,7 @@ export default function MeetingPage() {
 
     uploadMeetingFile(token, meetingId, file)
       .then((uploaded) => {
+        if (loadedMeetingIdRef.current !== meetingId) return;
         setFiles((current) => [uploaded, ...(current ?? [])]);
       })
       .catch((uploadFileError) => {
@@ -129,13 +123,17 @@ export default function MeetingPage() {
           router.replace('/login');
           return;
         }
+        if (loadedMeetingIdRef.current !== meetingId) return;
         setUploadError(
           uploadFileError instanceof ApiError
             ? uploadFileError.message
             : 'Не удалось загрузить файл. Попробуйте ещё раз.',
         );
       })
-      .finally(() => setUploading(false));
+      .finally(() => {
+        if (loadedMeetingIdRef.current !== meetingId) return;
+        setUploading(false);
+      });
   }
 
   function handleDownload(file: MeetingFileResponse) {
@@ -165,6 +163,7 @@ export default function MeetingPage() {
 
     deleteMeetingFile(token, meetingId, fileId)
       .then(() => {
+        if (loadedMeetingIdRef.current !== meetingId) return;
         setFiles((current) => current?.filter((file) => file.id !== fileId) ?? current);
         setConfirmDeleteFileId(null);
       })
@@ -174,9 +173,13 @@ export default function MeetingPage() {
           router.replace('/login');
           return;
         }
+        if (loadedMeetingIdRef.current !== meetingId) return;
         setDeleteError('Не удалось удалить файл. Попробуйте ещё раз.');
       })
-      .finally(() => setDeletingFileId(null));
+      .finally(() => {
+        if (loadedMeetingIdRef.current !== meetingId) return;
+        setDeletingFileId(null);
+      });
   }
 
   return (

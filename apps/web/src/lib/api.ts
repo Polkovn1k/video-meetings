@@ -1,3 +1,5 @@
+import { formatFileSize } from './format';
+
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 const ACCESS_TOKEN_STORAGE_KEY = 'accessToken';
 
@@ -51,21 +53,10 @@ function translateMessage(message: string): string {
 
   const tooLargeMatch = message.match(FILE_TOO_LARGE_PATTERN);
   if (tooLargeMatch) {
-    return `Файл превышает максимально допустимый размер (${formatBytesForMessage(Number(tooLargeMatch[1]))})`;
+    return `Файл превышает максимально допустимый размер (${formatFileSize(Number(tooLargeMatch[1]))})`;
   }
 
   return ERROR_TRANSLATIONS[message] ?? message;
-}
-
-function formatBytesForMessage(bytes: number): string {
-  const units = ['Б', 'КБ', 'МБ', 'ГБ'];
-  let value = bytes;
-  let unitIndex = 0;
-  while (value >= 1024 && unitIndex < units.length - 1) {
-    value /= 1024;
-    unitIndex += 1;
-  }
-  return `${unitIndex === 0 ? value : value.toFixed(1)} ${units[unitIndex]}`;
 }
 
 export function isAuthError(error: unknown): boolean {
