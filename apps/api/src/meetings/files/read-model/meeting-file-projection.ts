@@ -3,5 +3,6 @@ export interface MeetingFileProjection {
   originalName: string;
   mimeType: string;
   sizeBytes: number;
+  storagePath: string;
   createdAt: Date;
 }

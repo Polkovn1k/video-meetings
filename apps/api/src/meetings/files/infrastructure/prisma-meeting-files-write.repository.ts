@@ -27,7 +27,12 @@ export class PrismaMeetingFilesWriteRepository implements MeetingFilesWriteRepos
       originalName: record.originalName,
       mimeType: record.mimeType,
       sizeBytes: record.sizeBytes,
+      storagePath: record.storagePath,
       createdAt: record.createdAt,
     };
+  }
+
+  async remove(fileId: string): Promise<void> {
+    await this.prisma.meetingFile.delete({ where: { id: fileId } });
   }
 }

@@ -4,4 +4,5 @@ export const MEETING_FILES_READ_REPOSITORY = Symbol('MEETING_FILES_READ_REPOSITO
 
 export interface MeetingFilesReadRepository {
   findMany(meetingId: string): Promise<MeetingFileProjection[]>;
+  findOne(meetingId: string, fileId: string): Promise<MeetingFileProjection | null>;
 }

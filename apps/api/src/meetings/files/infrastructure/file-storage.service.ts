@@ -34,4 +34,18 @@ export class FileStorageService {
       }
     }
   }
+
+  resolveAbsolutePath(storagePath: string): string {
+    return join(this.uploadRoot, storagePath);
+  }
+
+  async deleteFile(storagePath: string): Promise<void> {
+    try {
+      await unlink(this.resolveAbsolutePath(storagePath));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        this.logger.warn(`Failed to delete file ${storagePath}: ${(error as Error).message}`);
+      }
+    }
+  }
 }

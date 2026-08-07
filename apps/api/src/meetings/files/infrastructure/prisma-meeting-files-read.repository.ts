@@ -10,6 +10,7 @@ function toProjection(record: MeetingFileRecord): MeetingFileProjection {
     originalName: record.originalName,
     mimeType: record.mimeType,
     sizeBytes: record.sizeBytes,
+    storagePath: record.storagePath,
     createdAt: record.createdAt,
   };
 }
@@ -24,5 +25,12 @@ export class PrismaMeetingFilesReadRepository implements MeetingFilesReadReposit
       orderBy: { createdAt: 'desc' },
     });
     return files.map(toProjection);
+  }
+
+  async findOne(meetingId: string, fileId: string): Promise<MeetingFileProjection | null> {
+    const file = await this.prisma.meetingFile.findFirst({
+      where: { id: fileId, meetingId },
+    });
+    return file ? toProjection(file) : null;
   }
 }

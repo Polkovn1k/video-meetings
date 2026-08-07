@@ -2,10 +2,13 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
+  HttpCode,
   Param,
   Post,
   Query,
+  Res,
   UploadedFile,
   UseFilters,
   UseGuards,
@@ -13,7 +16,9 @@ import {
 } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { FileInterceptor } from '@nestjs/platform-express';
-import type { Express } from 'express';
+import type { Express, Response } from 'express';
+import contentDisposition from 'content-disposition';
+import { createReadStream } from 'fs';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import type { AuthenticatedUser } from '../auth/authenticated-user';
 import { CurrentUser } from '../auth/current-user.decorator';
@@ -26,8 +31,11 @@ import { MeetingProjection } from './read-model/meeting-projection';
 import { GetMeetingQuery } from './queries/get-meeting.query';
 import { ListMeetingsQuery } from './queries/list-meetings.query';
 import { UploadMeetingFileCommand } from './files/commands/upload-meeting-file.command';
+import { DeleteMeetingFileCommand } from './files/commands/delete-meeting-file.command';
 import { ListMeetingFilesQuery } from './files/queries/list-meeting-files.query';
+import { GetMeetingFileQuery } from './files/queries/get-meeting-file.query';
 import { MeetingFileProjection } from './files/read-model/meeting-file-projection';
+import { MeetingFileDownload } from './files/read-model/meeting-file-download';
 import { MeetingFileResponse, toMeetingFileResponse } from './files/meeting-file-response';
 import { PayloadTooLargeExceptionFilter } from './files/infrastructure/payload-too-large.filter';
 
@@ -106,5 +114,32 @@ export class MeetingsController {
       new ListMeetingFilesQuery(id, user.id),
     );
     return files.map(toMeetingFileResponse);
+  }
+
+  @Get(':id/files/:fileId')
+  async downloadFile(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Param('fileId') fileId: string,
+    @Res() res: Response,
+  ): Promise<void> {
+    const download = await this.queryBus.execute<GetMeetingFileQuery, MeetingFileDownload>(
+      new GetMeetingFileQuery(id, fileId, user.id),
+    );
+    res.setHeader('Content-Type', download.mimeType);
+    res.setHeader('Content-Disposition', contentDisposition(download.originalName));
+    createReadStream(download.absolutePath).pipe(res);
+  }
+
+  @Delete(':id/files/:fileId')
+  @HttpCode(204)
+  async deleteFile(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Param('fileId') fileId: string,
+  ): Promise<void> {
+    await this.commandBus.execute<DeleteMeetingFileCommand, void>(
+      new DeleteMeetingFileCommand(id, fileId, user.id),
+    );
   }
 }
