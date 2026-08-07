@@ -19,16 +19,32 @@ export interface MeetingResponse {
   participants: string[];
 }
 
+export interface MeetingFileResponse {
+  id: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  uploadedAt: string;
+}
+
 export const EMAIL_ALREADY_REGISTERED_MESSAGE = 'Этот email уже зарегистрирован';
 export const INVALID_CREDENTIALS_MESSAGE = 'Неверный email или пароль';
+export const MEETING_NOT_FOUND_MESSAGE = 'Встреча не найдена';
+
+const AUTH_ERROR_MESSAGES = new Set(['Missing access token', 'Invalid access token']);
 
 const ERROR_TRANSLATIONS: Record<string, string> = {
   'Email is already registered': EMAIL_ALREADY_REGISTERED_MESSAGE,
   'Invalid credentials': INVALID_CREDENTIALS_MESSAGE,
+  'Meeting not found': MEETING_NOT_FOUND_MESSAGE,
 };
 
 function translateMessage(message: string): string {
   return ERROR_TRANSLATIONS[message] ?? message;
+}
+
+export function isAuthError(error: unknown): boolean {
+  return error instanceof ApiError && AUTH_ERROR_MESSAGES.has(error.message);
 }
 
 async function parseErrorMessage(response: Response): Promise<string> {
@@ -77,6 +93,17 @@ export function fetchMeetings(
 ): Promise<MeetingResponse[]> {
   const query = options?.limit ? `?limit=${options.limit}` : '';
   return getJson<MeetingResponse[]>(`/meetings${query}`, token);
+}
+
+export function fetchMeeting(token: string, meetingId: string): Promise<MeetingResponse> {
+  return getJson<MeetingResponse>(`/meetings/${meetingId}`, token);
+}
+
+export function fetchMeetingFiles(
+  token: string,
+  meetingId: string,
+): Promise<MeetingFileResponse[]> {
+  return getJson<MeetingFileResponse[]>(`/meetings/${meetingId}/files`, token);
 }
 
 export function getStoredAccessToken(): string | null {

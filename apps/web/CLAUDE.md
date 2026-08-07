@@ -40,6 +40,10 @@ Uses TypeScript and ESLint (`eslint-config-next`).
 
 [HeroUI v3](https://heroui.com) (`@heroui/react`) is available for components, built on Tailwind CSS v4 and React Aria. No `<HeroUIProvider>` is needed in v3. Tailwind and HeroUI styles are imported in `src/app/globals.css` (`@import 'tailwindcss'` then `@import '@heroui/styles'`). Components use the compound pattern (e.g. `Card.Header`) and `onPress` instead of `onClick`. Fetch up-to-date docs with the `heroui-react` skill before using a component rather than relying on prior knowledge.
 
+## Test account (for manual/Playwright verification)
+
+A throwaway account exists in the dev DB for verifying auth-guarded pages without re-registering each time: `phase3-test@example.com` / `password123`. Reuse it (login via `/login`) instead of creating a new one, unless it's been deleted from the dev DB.
+
 ## Mandatory UI-change verification
 
 For any UI change (new component, layout change, styling change, etc.), the task is only considered done after the change has been:
