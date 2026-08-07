@@ -20,6 +20,7 @@ import { FileStorageService } from './files/infrastructure/file-storage.service'
 import { createMulterOptions } from './files/infrastructure/multer-options.factory';
 import { UploadMeetingFileHandler } from './files/commands/handlers/upload-meeting-file.handler';
 import { ListMeetingFilesHandler } from './files/queries/handlers/list-meeting-files.handler';
+import { PayloadTooLargeExceptionFilter } from './files/infrastructure/payload-too-large.filter';
 
 const CommandHandlers = [CreateMeetingHandler, UploadMeetingFileHandler];
 const QueryHandlers = [ListMeetingsHandler, GetMeetingHandler, ListMeetingFilesHandler];
@@ -40,6 +41,7 @@ const EventHandlers = [MeetingCreatedHandler];
     ...QueryHandlers,
     ...EventHandlers,
     FileStorageService,
+    PayloadTooLargeExceptionFilter,
     { provide: MEETINGS_WRITE_REPOSITORY, useClass: PrismaMeetingsWriteRepository },
     { provide: MEETINGS_READ_REPOSITORY, useClass: PrismaMeetingsReadRepository },
     { provide: MEETING_FILES_WRITE_REPOSITORY, useClass: PrismaMeetingFilesWriteRepository },

@@ -7,6 +7,7 @@ import {
   Post,
   Query,
   UploadedFile,
+  UseFilters,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
@@ -28,6 +29,7 @@ import { UploadMeetingFileCommand } from './files/commands/upload-meeting-file.c
 import { ListMeetingFilesQuery } from './files/queries/list-meeting-files.query';
 import { MeetingFileProjection } from './files/read-model/meeting-file-projection';
 import { MeetingFileResponse, toMeetingFileResponse } from './files/meeting-file-response';
+import { PayloadTooLargeExceptionFilter } from './files/infrastructure/payload-too-large.filter';
 
 @Controller('meetings')
 @UseGuards(JwtAuthGuard)
@@ -72,6 +74,7 @@ export class MeetingsController {
 
   @Post(':id/files')
   @UseInterceptors(FileInterceptor('file'))
+  @UseFilters(PayloadTooLargeExceptionFilter)
   async uploadFile(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,

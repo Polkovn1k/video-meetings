@@ -144,11 +144,13 @@ describe('Meeting files (e2e)', () => {
 
       const oversizedBuffer = Buffer.alloc(6 * 1024 * 1024, 'a');
 
-      await request(app.getHttpServer())
+      const response = await request(app.getHttpServer())
         .post(`/meetings/${meetingId}/files`)
         .set('Authorization', `Bearer ${token}`)
         .attach('file', oversizedBuffer, { filename: 'big.txt', contentType: 'text/plain' })
         .expect(413);
+
+      expect((response.body as { message: string }).message).toContain('maximum allowed size');
 
       const listResponse = await request(app.getHttpServer())
         .get(`/meetings/${meetingId}/files`)
@@ -156,6 +158,18 @@ describe('Meeting files (e2e)', () => {
         .expect(200);
 
       expect(listResponse.body).toEqual([]);
+    });
+
+    it('rejects a request with no file field', async () => {
+      const token = await registerAndGetToken();
+      const meetingId = await createMeeting(token);
+
+      const response = await request(app.getHttpServer())
+        .post(`/meetings/${meetingId}/files`)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(400);
+
+      expect((response.body as { message: string }).message).toBe('File is required');
     });
 
     it('returns 404 when uploading to a meeting owned by another user', async () => {

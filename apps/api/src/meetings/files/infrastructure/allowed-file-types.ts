@@ -20,3 +20,5 @@ export function isAllowedFile(originalName: string, mimeType: string): boolean {
   const allowedMimeTypes = ALLOWED_FILE_TYPES[ext];
   return allowedMimeTypes !== undefined && allowedMimeTypes.includes(mimeType);
 }
+
+export const ALLOWED_FILE_EXTENSIONS = Object.keys(ALLOWED_FILE_TYPES);
