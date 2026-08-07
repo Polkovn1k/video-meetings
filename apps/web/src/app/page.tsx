@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { Button, Card, Chip, Skeleton } from '@heroui/react';
@@ -11,16 +12,9 @@ import {
   getStoredAccessToken,
   type MeetingResponse,
 } from '@/lib/api';
+import { dateFormatter } from '@/lib/format';
 
 const RECENT_MEETINGS_LIMIT = 3;
-
-const dateFormatter = new Intl.DateTimeFormat('ru-RU', {
-  day: 'numeric',
-  month: 'long',
-  year: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-});
 
 export default function Home() {
   const router = useRouter();
@@ -106,23 +100,25 @@ export default function Home() {
         {meetings !== null && meetings.length > 0 ? (
           <div className="flex flex-col gap-3">
             {meetings.map((meeting) => (
-              <Card key={meeting.id} className="w-full">
-                <Card.Header>
-                  <Card.Title>{meeting.title}</Card.Title>
-                  <Card.Description>
-                    {dateFormatter.format(new Date(meeting.date))}
-                  </Card.Description>
-                </Card.Header>
-                {meeting.participants.length > 0 ? (
-                  <Card.Content className="flex flex-wrap gap-2 pt-0">
-                    {meeting.participants.map((participant) => (
-                      <Chip key={participant} size="sm">
-                        {participant}
-                      </Chip>
-                    ))}
-                  </Card.Content>
-                ) : null}
-              </Card>
+              <Link key={meeting.id} href={`/meetings/${meeting.id}`}>
+                <Card className="w-full transition-colors hover:bg-muted/10">
+                  <Card.Header>
+                    <Card.Title>{meeting.title}</Card.Title>
+                    <Card.Description>
+                      {dateFormatter.format(new Date(meeting.date))}
+                    </Card.Description>
+                  </Card.Header>
+                  {meeting.participants.length > 0 ? (
+                    <Card.Content className="flex flex-wrap gap-2 pt-0">
+                      {meeting.participants.map((participant) => (
+                        <Chip key={participant} size="sm">
+                          {participant}
+                        </Chip>
+                      ))}
+                    </Card.Content>
+                  ) : null}
+                </Card>
+              </Link>
             ))}
           </div>
         ) : null}
