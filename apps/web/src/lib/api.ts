@@ -1,3 +1,5 @@
+import { formatFileSize } from './format';
+
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 const ACCESS_TOKEN_STORAGE_KEY = 'accessToken';
 
@@ -37,9 +39,23 @@ const ERROR_TRANSLATIONS: Record<string, string> = {
   'Email is already registered': EMAIL_ALREADY_REGISTERED_MESSAGE,
   'Invalid credentials': INVALID_CREDENTIALS_MESSAGE,
   'Meeting not found': MEETING_NOT_FOUND_MESSAGE,
+  'File is required': 'Выберите файл для загрузки',
 };
 
+const UNSUPPORTED_FILE_TYPE_PATTERN = /^Unsupported file type\. Allowed formats: (.+)$/;
+const FILE_TOO_LARGE_PATTERN = /^File exceeds the maximum allowed size of (\d+) bytes$/;
+
 function translateMessage(message: string): string {
+  const unsupportedTypeMatch = message.match(UNSUPPORTED_FILE_TYPE_PATTERN);
+  if (unsupportedTypeMatch) {
+    return `Неподдерживаемый формат файла. Разрешённые форматы: ${unsupportedTypeMatch[1]}`;
+  }
+
+  const tooLargeMatch = message.match(FILE_TOO_LARGE_PATTERN);
+  if (tooLargeMatch) {
+    return `Файл превышает максимально допустимый размер (${formatFileSize(Number(tooLargeMatch[1]))})`;
+  }
+
   return ERROR_TRANSLATIONS[message] ?? message;
 }
 
@@ -104,6 +120,67 @@ export function fetchMeetingFiles(
   meetingId: string,
 ): Promise<MeetingFileResponse[]> {
   return getJson<MeetingFileResponse[]>(`/meetings/${meetingId}/files`, token);
+}
+
+export async function uploadMeetingFile(
+  token: string,
+  meetingId: string,
+  file: File,
+): Promise<MeetingFileResponse> {
+  const formData = new FormData();
+  formData.append('file', file);
+
+  const response = await fetch(`${API_URL}/meetings/${meetingId}/files`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: formData,
+  });
+
+  if (!response.ok) {
+    throw new ApiError(await parseErrorMessage(response));
+  }
+
+  return response.json() as Promise<MeetingFileResponse>;
+}
+
+export async function deleteMeetingFile(
+  token: string,
+  meetingId: string,
+  fileId: string,
+): Promise<void> {
+  const response = await fetch(`${API_URL}/meetings/${meetingId}/files/${fileId}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+
+  if (!response.ok) {
+    throw new ApiError(await parseErrorMessage(response));
+  }
+}
+
+export async function downloadMeetingFile(
+  token: string,
+  meetingId: string,
+  fileId: string,
+  fileName: string,
+): Promise<void> {
+  const response = await fetch(`${API_URL}/meetings/${meetingId}/files/${fileId}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+
+  if (!response.ok) {
+    throw new ApiError(await parseErrorMessage(response));
+  }
+
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
 }
 
 export function getStoredAccessToken(): string | null {

@@ -2,31 +2,22 @@
 
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
-import { Card, Chip, Skeleton } from '@heroui/react';
+import { useEffect, useRef, useState } from 'react';
+import { AlertDialog, Button, Card, Chip, Skeleton, Spinner } from '@heroui/react';
 import {
   ApiError,
   clearAccessToken,
+  deleteMeetingFile,
+  downloadMeetingFile,
   fetchMeeting,
   fetchMeetingFiles,
   getStoredAccessToken,
   isAuthError,
+  uploadMeetingFile,
   type MeetingFileResponse,
   type MeetingResponse,
 } from '@/lib/api';
-import { dateFormatter } from '@/lib/format';
-
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} Б`;
-  const units = ['КБ', 'МБ', 'ГБ'];
-  let value = bytes / 1024;
-  let unitIndex = 0;
-  while (value >= 1024 && unitIndex < units.length - 1) {
-    value /= 1024;
-    unitIndex += 1;
-  }
-  return `${value.toFixed(1)} ${units[unitIndex]}`;
-}
+import { dateFormatter, formatFileSize } from '@/lib/format';
 
 export default function MeetingPage() {
   const router = useRouter();
@@ -40,6 +31,23 @@ export default function MeetingPage() {
   const [filesError, setFilesError] = useState<string | null>(null);
   const [loadedMeetingId, setLoadedMeetingId] = useState(meetingId);
   const token = hydrated ? getStoredAccessToken() : null;
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [isUploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
+  const [downloadingFileId, setDownloadingFileId] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+
+  const [confirmDeleteFileId, setConfirmDeleteFileId] = useState<string | null>(null);
+  const [deletingFileId, setDeletingFileId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const fileAwaitingDelete = files?.find((file) => file.id === confirmDeleteFileId) ?? null;
+
+  const loadedMeetingIdRef = useRef(loadedMeetingId);
+  useEffect(() => {
+    loadedMeetingIdRef.current = loadedMeetingId;
+  }, [loadedMeetingId]);
 
   if (meetingId !== loadedMeetingId) {
     setLoadedMeetingId(meetingId);
@@ -96,6 +104,84 @@ export default function MeetingPage() {
     return null;
   }
 
+  function handleFileInputChange(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !token) return;
+
+    setUploading(true);
+    setUploadError(null);
+
+    uploadMeetingFile(token, meetingId, file)
+      .then((uploaded) => {
+        if (loadedMeetingIdRef.current !== meetingId) return;
+        setFiles((current) => [uploaded, ...(current ?? [])]);
+      })
+      .catch((uploadFileError) => {
+        if (isAuthError(uploadFileError)) {
+          clearAccessToken();
+          router.replace('/login');
+          return;
+        }
+        if (loadedMeetingIdRef.current !== meetingId) return;
+        setUploadError(
+          uploadFileError instanceof ApiError
+            ? uploadFileError.message
+            : 'Не удалось загрузить файл. Попробуйте ещё раз.',
+        );
+      })
+      .finally(() => {
+        if (loadedMeetingIdRef.current !== meetingId) return;
+        setUploading(false);
+      });
+  }
+
+  function handleDownload(file: MeetingFileResponse) {
+    if (!token) return;
+
+    setDownloadingFileId(file.id);
+    setDownloadError(null);
+
+    downloadMeetingFile(token, meetingId, file.id, file.name)
+      .catch((downloadFileError) => {
+        if (isAuthError(downloadFileError)) {
+          clearAccessToken();
+          router.replace('/login');
+          return;
+        }
+        setDownloadError('Не удалось скачать файл. Попробуйте ещё раз.');
+      })
+      .finally(() => setDownloadingFileId(null));
+  }
+
+  function handleDeleteConfirm() {
+    if (!token || !confirmDeleteFileId) return;
+    const fileId = confirmDeleteFileId;
+
+    setDeletingFileId(fileId);
+    setDeleteError(null);
+
+    deleteMeetingFile(token, meetingId, fileId)
+      .then(() => {
+        if (loadedMeetingIdRef.current !== meetingId) return;
+        setFiles((current) => current?.filter((file) => file.id !== fileId) ?? current);
+        setConfirmDeleteFileId(null);
+      })
+      .catch((deleteFileError) => {
+        if (isAuthError(deleteFileError)) {
+          clearAccessToken();
+          router.replace('/login');
+          return;
+        }
+        if (loadedMeetingIdRef.current !== meetingId) return;
+        setDeleteError('Не удалось удалить файл. Попробуйте ещё раз.');
+      })
+      .finally(() => {
+        if (loadedMeetingIdRef.current !== meetingId) return;
+        setDeletingFileId(null);
+      });
+  }
+
   return (
     <div className="mx-auto flex min-h-screen w-full max-w-3xl flex-col gap-8 px-4 py-12">
       <header className="flex flex-col gap-2">
@@ -136,6 +222,48 @@ export default function MeetingPage() {
       <section className="flex flex-col gap-4">
         <h2 className="text-lg font-medium">Вложения</h2>
 
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center gap-3">
+            <input
+              ref={fileInputRef}
+              type="file"
+              onChange={handleFileInputChange}
+              disabled={isUploading}
+              className="hidden"
+            />
+            <Button
+              variant="secondary"
+              isPending={isUploading}
+              isDisabled={isUploading}
+              onPress={() => fileInputRef.current?.click()}
+            >
+              {({ isPending }) => (
+                <>
+                  {isPending ? <Spinner color="current" size="sm" /> : null}
+                  {isPending ? 'Загрузка…' : 'Загрузить файл'}
+                </>
+              )}
+            </Button>
+          </div>
+          {uploadError ? (
+            <p role="alert" className="text-sm text-danger">
+              {uploadError}
+            </p>
+          ) : null}
+        </div>
+
+        {downloadError ? (
+          <p role="alert" className="text-sm text-danger">
+            {downloadError}
+          </p>
+        ) : null}
+
+        {deleteError ? (
+          <p role="alert" className="text-sm text-danger">
+            {deleteError}
+          </p>
+        ) : null}
+
         {filesError ? (
           <p role="alert" className="text-sm text-danger">
             {filesError}
@@ -175,12 +303,74 @@ export default function MeetingPage() {
                       {dateFormatter.format(new Date(file.uploadedAt))}
                     </span>
                   </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <Button
+                      variant="ghost"
+                      isPending={downloadingFileId === file.id}
+                      isDisabled={downloadingFileId === file.id}
+                      onPress={() => handleDownload(file)}
+                    >
+                      {({ isPending }) => (isPending ? 'Скачивание…' : 'Скачать')}
+                    </Button>
+                    <Button
+                      variant="danger"
+                      isDisabled={deletingFileId === file.id}
+                      onPress={() => {
+                        setDeleteError(null);
+                        setConfirmDeleteFileId(file.id);
+                      }}
+                    >
+                      Удалить
+                    </Button>
+                  </div>
                 </Card.Content>
               </Card>
             ))}
           </div>
         ) : null}
       </section>
+
+      <AlertDialog>
+        <AlertDialog.Backdrop
+          isOpen={confirmDeleteFileId !== null}
+          onOpenChange={(isOpen) => {
+            if (!isOpen) setConfirmDeleteFileId(null);
+          }}
+        >
+          <AlertDialog.Container>
+            <AlertDialog.Dialog className="sm:max-w-[400px]">
+              <AlertDialog.CloseTrigger />
+              <AlertDialog.Header>
+                <AlertDialog.Icon status="danger" />
+                <AlertDialog.Heading>Удалить файл?</AlertDialog.Heading>
+              </AlertDialog.Header>
+              <AlertDialog.Body>
+                <p>
+                  Файл <strong>{fileAwaitingDelete?.name}</strong> будет удалён без возможности
+                  восстановления.
+                </p>
+              </AlertDialog.Body>
+              <AlertDialog.Footer>
+                <Button
+                  variant="tertiary"
+                  isDisabled={deletingFileId !== null}
+                  onPress={() => setConfirmDeleteFileId(null)}
+                >
+                  Отмена
+                </Button>
+                <Button
+                  variant="danger"
+                  isPending={deletingFileId !== null}
+                  isDisabled={deletingFileId !== null}
+                  onPress={handleDeleteConfirm}
+                >
+                  {({ isPending }) => (isPending ? 'Удаление…' : 'Удалить')}
+                </Button>
+              </AlertDialog.Footer>
+            </AlertDialog.Dialog>
+          </AlertDialog.Container>
+        </AlertDialog.Backdrop>
+      </AlertDialog>
     </div>
   );
 }
