@@ -5,6 +5,7 @@ import {
   Delete,
   Get,
   HttpCode,
+  Logger,
   Param,
   Post,
   Query,
@@ -42,6 +43,8 @@ import { PayloadTooLargeExceptionFilter } from './files/infrastructure/payload-t
 @Controller('meetings')
 @UseGuards(JwtAuthGuard)
 export class MeetingsController {
+  private readonly logger = new Logger(MeetingsController.name);
+
   constructor(
     private readonly commandBus: CommandBus,
     private readonly queryBus: QueryBus,
@@ -128,7 +131,17 @@ export class MeetingsController {
     );
     res.setHeader('Content-Type', download.mimeType);
     res.setHeader('Content-Disposition', contentDisposition(download.originalName));
-    createReadStream(download.absolutePath).pipe(res);
+
+    const stream = createReadStream(download.absolutePath);
+    stream.on('error', (error) => {
+      this.logger.warn(`Failed to stream file ${download.absolutePath}: ${error.message}`);
+      if (res.headersSent) {
+        res.destroy();
+      } else {
+        res.status(404).end();
+      }
+    });
+    stream.pipe(res);
   }
 
   @Delete(':id/files/:fileId')

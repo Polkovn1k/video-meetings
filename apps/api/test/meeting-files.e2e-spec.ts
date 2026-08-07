@@ -313,6 +313,34 @@ describe('Meeting files (e2e)', () => {
       expect(entries).toHaveLength(0);
     });
 
+    it('handles concurrent delete requests for the same file idempotently', async () => {
+      const token = await registerAndGetToken();
+      const meetingId = await createMeeting(token);
+      const uploaded = await uploadFile(token, meetingId);
+
+      const [first, second] = await Promise.all([
+        request(app.getHttpServer())
+          .delete(`/meetings/${meetingId}/files/${uploaded.id}`)
+          .set('Authorization', `Bearer ${token}`),
+        request(app.getHttpServer())
+          .delete(`/meetings/${meetingId}/files/${uploaded.id}`)
+          .set('Authorization', `Bearer ${token}`),
+      ]);
+
+      // Whichever request loses the race gets a 404 (or a 204, if the delete
+      // is treated as already-idempotent), but neither ever surfaces a 500.
+      expect([first.status, second.status]).toContain(204);
+      for (const status of [first.status, second.status]) {
+        expect([204, 404]).toContain(status);
+      }
+
+      const listResponse = await request(app.getHttpServer())
+        .get(`/meetings/${meetingId}/files`)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+      expect(listResponse.body).toEqual([]);
+    });
+
     it('returns 404 when deleting a file that does not exist', async () => {
       const token = await registerAndGetToken();
       const meetingId = await createMeeting(token);
