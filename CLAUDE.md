@@ -9,7 +9,7 @@ This is an npm workspaces monorepo with two apps:
 - `apps/web` — Next.js frontend (see `apps/web/CLAUDE.md`)
 - `apps/api` — NestJS backend (see `apps/api/CLAUDE.md`)
 
-`apps/web` has a registration page (`/register`) built with HeroUI that calls `apps/api`'s auth endpoints; the rest is still the default `create-next-app` scaffold. `apps/api` has a Postgres/Prisma-backed auth module (registration + login), CORS enabled for `apps/web` (`WEB_URL`, defaults to `http://localhost:3000`), and a JWT-guarded meetings module (create/list/get); see `apps/api/CLAUDE.md` and `apps/web/CLAUDE.md` for details.
+`apps/web` is a Next.js/HeroUI frontend with auth pages (`/login`, `/register`), a home dashboard listing recent meetings, and a meeting details page (`/meetings/:id`) with attachment upload/download/delete. `apps/api` has a Postgres/Prisma-backed auth module (registration + login), CORS enabled for `apps/web` (`WEB_URL`, defaults to `http://localhost:3000`), and a JWT-guarded meetings module (create/list/get) with a file-attachments submodule (upload/list/download/delete, backed by disk storage under `UPLOAD_ROOT`); see `apps/api/CLAUDE.md` and `apps/web/CLAUDE.md` for details.
 
 ## Common commands (run from repo root)
 
