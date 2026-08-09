@@ -1,4 +1,5 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { AvatarReadRepository } from '../../avatar/domain/avatar-read.repository';
 import { User } from '../../domain/user.entity';
 import { UsersRepository } from '../../domain/users.repository';
 import { UpdateProfileNameCommand } from '../update-profile-name.command';
@@ -7,18 +8,21 @@ import { UpdateProfileNameHandler } from './update-profile-name.handler';
 describe('UpdateProfileNameHandler', () => {
   let findById: jest.MockedFunction<UsersRepository['findById']>;
   let updateName: jest.MockedFunction<UsersRepository['updateName']>;
+  let findByUserId: jest.MockedFunction<AvatarReadRepository['findByUserId']>;
   let handler: UpdateProfileNameHandler;
 
   beforeEach(() => {
     findById = jest.fn();
     updateName = jest.fn();
+    findByUserId = jest.fn().mockResolvedValue(null);
     const usersRepository: UsersRepository = {
       findByEmail: jest.fn(),
       findById,
       create: jest.fn(),
       updateName,
     };
-    handler = new UpdateProfileNameHandler(usersRepository);
+    const avatarReadRepository: AvatarReadRepository = { findByUserId };
+    handler = new UpdateProfileNameHandler(usersRepository, avatarReadRepository);
   });
 
   function existingUser(): User {

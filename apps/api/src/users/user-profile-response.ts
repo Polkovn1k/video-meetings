@@ -1,11 +1,10 @@
 import { User } from './domain/user.entity';
 import { UserProfile } from './read-model/user-profile';
 
-export function toUserProfile(user: User): UserProfile {
+export function toUserProfile(user: User, hasAvatar: boolean): UserProfile {
   return {
     email: user.email,
     name: user.name,
-    // Аватар появится в фазе 2, до тех пор ссылки на него нет.
-    avatarUrl: null,
+    avatarUrl: hasAvatar ? '/users/me/avatar' : null,
   };
 }

@@ -17,16 +17,11 @@ export class AvatarStorageService {
     avatarId: string,
     tmpFilePath: string,
     originalName: string,
-    previousStoragePath: string | null,
   ): Promise<string> {
     const avatarDir = join('avatars', userId);
     const relativePath = join(avatarDir, `${avatarId}${extname(originalName)}`);
     await mkdir(join(this.uploadRoot, avatarDir), { recursive: true });
     await rename(tmpFilePath, join(this.uploadRoot, relativePath));
-
-    if (previousStoragePath && previousStoragePath !== relativePath) {
-      await this.deleteFile(previousStoragePath);
-    }
 
     return relativePath;
   }

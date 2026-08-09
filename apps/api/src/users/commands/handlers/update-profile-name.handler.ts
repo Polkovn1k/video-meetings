@@ -1,5 +1,7 @@
 import { BadRequestException, Inject, NotFoundException } from '@nestjs/common';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
+import { AVATAR_READ_REPOSITORY } from '../../avatar/domain/avatar-read.repository';
+import type { AvatarReadRepository } from '../../avatar/domain/avatar-read.repository';
 import { InvalidUserNameError } from '../../domain/invalid-user-name.error';
 import { USERS_REPOSITORY } from '../../domain/users.repository';
 import type { UsersRepository } from '../../domain/users.repository';
@@ -15,6 +17,8 @@ export class UpdateProfileNameHandler implements ICommandHandler<
   constructor(
     @Inject(USERS_REPOSITORY)
     private readonly usersRepository: UsersRepository,
+    @Inject(AVATAR_READ_REPOSITORY)
+    private readonly avatarReadRepository: AvatarReadRepository,
   ) {}
 
   async execute({ userId, name }: UpdateProfileNameCommand): Promise<UserProfile> {
@@ -33,6 +37,7 @@ export class UpdateProfileNameHandler implements ICommandHandler<
     }
 
     await this.usersRepository.updateName(user.id, user.name);
-    return toUserProfile(user);
+    const avatar = await this.avatarReadRepository.findByUserId(userId);
+    return toUserProfile(user, avatar !== null);
   }
 }

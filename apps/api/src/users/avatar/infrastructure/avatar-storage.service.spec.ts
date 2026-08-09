@@ -24,7 +24,6 @@ describe('AvatarStorageService', () => {
         'avatar-1',
         '/tmp/upload-abc',
         'photo.png',
-        null,
       );
 
       expect(relativePath).toBe(join('avatars', 'user-1', 'avatar-1.png'));
@@ -32,43 +31,7 @@ describe('AvatarStorageService', () => {
         recursive: true,
       });
       expect(rename).toHaveBeenCalledWith('/tmp/upload-abc', join(uploadRoot, relativePath));
-    });
-
-    it('deletes the previous avatar file after moving the new one into place', async () => {
-      const previousStoragePath = join('avatars', 'user-1', 'avatar-old.png');
-
-      await service.replaceAvatarFile(
-        'user-1',
-        'avatar-new',
-        '/tmp/upload-abc',
-        'photo.png',
-        previousStoragePath,
-      );
-
-      expect(unlink).toHaveBeenCalledWith(join(uploadRoot, previousStoragePath));
-    });
-
-    it('does not attempt to delete when there is no previous avatar', async () => {
-      await service.replaceAvatarFile('user-1', 'avatar-1', '/tmp/upload-abc', 'photo.png', null);
-
       expect(unlink).not.toHaveBeenCalled();
-    });
-
-    it('swallows a missing previous file instead of failing the replacement', async () => {
-      const previousStoragePath = join('avatars', 'user-1', 'avatar-old.png');
-      (unlink as jest.Mock).mockRejectedValueOnce(
-        Object.assign(new Error('missing'), { code: 'ENOENT' }),
-      );
-
-      await expect(
-        service.replaceAvatarFile(
-          'user-1',
-          'avatar-new',
-          '/tmp/upload-abc',
-          'photo.png',
-          previousStoragePath,
-        ),
-      ).resolves.toBe(join('avatars', 'user-1', 'avatar-new.png'));
     });
   });
 
