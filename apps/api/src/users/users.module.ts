@@ -1,6 +1,7 @@
 import { forwardRef, Module } from '@nestjs/common';
 import { CqrsModule } from '@nestjs/cqrs';
 import { AuthModule } from '../auth/auth.module';
+import { AvatarStorageService } from './avatar/infrastructure/avatar-storage.service';
 import { UpdateProfileNameHandler } from './commands/handlers/update-profile-name.handler';
 import { USERS_REPOSITORY } from './domain/users.repository';
 import { UserRegisteredHandler } from './events/handlers/user-registered.handler';
@@ -18,6 +19,7 @@ const EventHandlers = [UserRegisteredHandler];
   controllers: [UsersController],
   providers: [
     UsersService,
+    AvatarStorageService,
     { provide: USERS_REPOSITORY, useClass: PrismaUsersRepository },
     ...CommandHandlers,
     ...QueryHandlers,
