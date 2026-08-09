@@ -6,6 +6,7 @@ import { envValidationSchema } from './config/env.validation';
 import { PrismaModule } from './prisma/prisma.module';
 import { AuthModule } from './auth/auth.module';
 import { MeetingsModule } from './meetings/meetings.module';
+import { UsersModule } from './users/users.module';
 
 @Module({
   imports: [
@@ -16,6 +17,7 @@ import { MeetingsModule } from './meetings/meetings.module';
     }),
     PrismaModule,
     AuthModule,
+    UsersModule,
     MeetingsModule,
   ],
   controllers: [AppController],
