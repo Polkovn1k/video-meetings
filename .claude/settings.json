@@ -1,12 +1,41 @@
 {
+  "enabledMcpjsonServers": ["playwright"],
+  "permissions": {
+    "allow": [
+      "Edit(*)",
+      "Write(*)",
+      "Bash(npm run test --workspace=api)",
+      "Bash(npm run test:watch --workspace=api)",
+      "Bash(npm run test:cov --workspace=api)",
+      "Bash(npm run test:e2e --workspace=api)",
+      "Bash(cd apps/api && npm run test)",
+      "Bash(cd apps/api && npm run test:watch)",
+      "Bash(cd apps/api && npm run test:cov)",
+      "Bash(cd apps/api && npm run test:e2e)",
+      "Bash(git *)",
+      "Bash(gh *)",
+      "Bash(npx prisma *)"
+    ]
+  },
   "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node .claude/hooks/stop.js"
+          }
+        ]
+      }
+    ],
     "PostToolUse": [
       {
         "matcher": "Write|Edit",
         "hooks": [
           {
             "type": "command",
-            "command": "jq -r '.tool_response.filePath // .tool_input.file_path' | { read -r f; ./node_modules/.bin/prettier --write --ignore-unknown \"$f\"; } 2>/dev/null || true"
+            "command": "jq -r '.tool_input.file_path // .tool_response.filePath' | { read -r f; npx prettier --write \"$f\"; } 2>/dev/null || true",
+            "statusMessage": "Formatting..."
           }
         ]
       }

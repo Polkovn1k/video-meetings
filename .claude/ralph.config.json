@@ -1,0 +1,35 @@
+{
+  "active": false,
+  "maxIterations": 10,
+  "maxTurns": 500,
+  "maxStalls": 2,
+  "baseBranch": "master",
+  "reviewModel": "claude-opus-5",
+  "prompt": "Прочитай .claude/ralph.md и следуй правилам оттуда. Возьми следующую открытую Issue из milestone '{milestone}' и реализуй его в '{branch}'",
+  "phases": [
+    {
+      "milestone": "Фаза 1: Backend — имя пользователя (просмотр и редактирование)",
+      "branch": "feature/phase-5"
+    },
+    {
+      "milestone": "Фаза 2: Backend — загрузка и хранение аватара",
+      "branch": "feature/phase-6"
+    },
+    {
+      "milestone": "Фаза 3: Backend — смена пароля",
+      "branch": "feature/phase-7"
+    },
+    {
+      "milestone": "Фаза 4: Frontend — страница профиля (просмотр + редактирование имени)",
+      "branch": "feature/phase-8"
+    },
+    {
+      "milestone": "Фаза 5: Frontend — загрузка аватара и отображение на главной",
+      "branch": "feature/phase-9"
+    },
+    {
+      "milestone": "Фаза 6: Frontend — смена пароля",
+      "branch": "feature/phase-10"
+    }
+  ]
+}
