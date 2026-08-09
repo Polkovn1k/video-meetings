@@ -47,6 +47,29 @@ function git(args, { check = true } = {}) {
   return res;
 }
 
+// Взводится, как только раннер увёл HEAD на ветку фазы.
+let leftBaseBranch = false;
+
+/**
+ * Возвращает HEAD на базовую ветку, чтобы после прогона следующий коммит
+ * (хоть человека, хоть агента) не улетел случайно в ветку последней фазы.
+ * Вешается на 'exit', поэтому срабатывает и при выходе по лимиту/застреванию.
+ */
+function returnToBase() {
+  if (!leftBaseBranch) return;
+  leftBaseBranch = false;
+
+  const res = git(['checkout', baseBranch], { check: false });
+  if (res.status === 0) {
+    console.log(`\n🌿 HEAD возвращён на ${baseBranch}`);
+  } else {
+    console.warn(
+      `\n⚠️  Не удалось вернуться на ${baseBranch} — переключись вручную:\n${(res.stderr || '').trim()}`,
+    );
+  }
+}
+process.on('exit', returnToBase);
+
 function refExists(ref) {
   return git(['rev-parse', '--verify', '--quiet', ref], { check: false }).status === 0;
 }
@@ -62,6 +85,8 @@ function prepareBranch(branch) {
     console.error(dirty);
     process.exit(1);
   }
+
+  leftBaseBranch = true;
 
   if (refExists(`refs/heads/${branch}`)) {
     console.log(`🌿 Переключаюсь на существующую ветку ${branch}`);
