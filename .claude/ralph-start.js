@@ -110,7 +110,7 @@ function findOpenPr(branch) {
 }
 
 function openIssues(milestone) {
-  return JSON.parse(
+  const issues = JSON.parse(
     gh([
       'issue',
       'list',
@@ -124,6 +124,9 @@ function openIssues(milestone) {
       '100',
     ]),
   );
+  // gh отдаёт Issues новыми вперёд, а фазы плана выстроены по зависимостям
+  // (миграция -> домен -> эндпоинты -> тесты), поэтому берём по возрастанию номера.
+  return issues.sort((a, b) => a.number - b.number);
 }
 
 /** Аргументы передаются массивом — никакого shell, значит и экранировать нечего. */
