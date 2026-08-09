@@ -78,7 +78,18 @@ function refExists(ref) {
  * Ставит рабочее дерево на ветку фазы. Новая ветка всегда ответвляется от
  * baseBranch, иначе фазы наслаивались бы друг на друга и PR тащил бы чужие коммиты.
  */
+function currentBranch() {
+  return git(['branch', '--show-current']).stdout.trim();
+}
+
 function prepareBranch(branch) {
+  if (currentBranch() === branch) {
+    // Уже на нужной ветке — незакоммиченное здесь принадлежит ей самой
+    // (например, недоделанная сессия), переключаться некуда и незачем.
+    leftBaseBranch = true;
+    return;
+  }
+
   const dirty = git(['status', '--porcelain']).stdout.trim();
   if (dirty) {
     console.error('⛔ Рабочее дерево не чистое — закоммить или спрячь изменения перед запуском:');
@@ -205,7 +216,8 @@ if (onlyPhase !== null) {
 const maxIterations = Number(flagValue('--max-iterations') ?? config.maxIterations ?? 10);
 const maxTurns = config.maxTurns ?? 500;
 const baseBranch = config.baseBranch || 'master';
-const reviewModel = config.reviewModel || 'claude-opus-5';
+const issueModel = config.issueModel || 'claude-sonnet-5';
+const reviewModel = config.reviewModel || 'claude-sonnet-5';
 // Сколько раз подряд один и тот же Issue может остаться открытым, прежде чем сдаться.
 const maxStalls = config.maxStalls ?? 2;
 
@@ -266,7 +278,7 @@ for (let phaseIndex = state.phaseIndex; phaseIndex < phases.length; phaseIndex++
     );
     console.log(`📋 Осталось в milestone: ${issues.length}`);
 
-    if (!runClaude(fillPrompt(config.prompt, phase), { maxTurns })) {
+    if (!runClaude(fillPrompt(config.prompt, phase), { model: issueModel, maxTurns })) {
       console.warn(`⚠️  Сессия по Issue #${next.number} завершилась с ошибкой.`);
     }
   }

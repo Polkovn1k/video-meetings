@@ -4,7 +4,8 @@
   "maxTurns": 500,
   "maxStalls": 2,
   "baseBranch": "master",
-  "reviewModel": "claude-opus-5",
+  "issueModel": "claude-sonnet-5",
+  "reviewModel": "claude-sonnet-5",
   "prompt": "Прочитай .claude/ralph.md и следуй правилам оттуда. Возьми следующую открытую Issue из milestone '{milestone}' и реализуй его в '{branch}'",
   "phases": [
     {
