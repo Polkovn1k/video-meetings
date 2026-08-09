@@ -30,6 +30,12 @@ screenshots/
 # claude scratch notes
 .claude/fixes/
 
+# ralph loop state
+.claude/ralph.iterations.json
+
+# payloads for `gh api --input` left over by review sessions
+.review-pr*.json
+
 # editor / OS
 .idea/
 .vscode/
