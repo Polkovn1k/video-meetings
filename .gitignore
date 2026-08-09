@@ -30,6 +30,9 @@ screenshots/
 # claude scratch notes
 .claude/fixes/
 
+# ralph loop state
+.claude/ralph.iterations.json
+
 # editor / OS
 .idea/
 .vscode/
