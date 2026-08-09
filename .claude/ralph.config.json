@@ -1,5 +1,5 @@
 {
-  "active": false,
+  "active": true,
   "maxIterations": 10,
   "maxTurns": 500,
   "maxStalls": 2,
