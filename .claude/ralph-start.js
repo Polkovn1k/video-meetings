@@ -6,8 +6,13 @@
  * только после завершения предыдущей (без вложенных процессов).
  *
  * Запуск:
- *   node .claude/ralph-start.js            # с начала (сброс счётчика)
- *   node .claude/ralph-start.js --resume   # продолжить с сохранённого места
+ *   node .claude/ralph-start.js                  # с начала (сброс счётчика)
+ *   node .claude/ralph-start.js --resume         # продолжить с сохранённого места
+ *
+ * Флаги для пробного прогона (чтобы не править конфиг и не пачкать дерево):
+ *   --force                 запустить даже при "active": false
+ *   --phase <N>             только фаза N (нумерация с 1)
+ *   --max-iterations <N>    ограничить число сессий в фазе
  */
 
 const { spawnSync } = require('child_process');
@@ -139,28 +144,48 @@ function fillPrompt(template, phase) {
   return template.split('{milestone}').join(phase.milestone).split('{branch}').join(phase.branch);
 }
 
+const argv = process.argv.slice(2);
+function flagValue(name) {
+  const i = argv.indexOf(name);
+  return i === -1 ? null : argv[i + 1];
+}
+
 const config = readJson(CONFIG_FILE, null);
 if (!config) {
   console.error(`❌ Не читается ${CONFIG_FILE}`);
   process.exit(1);
 }
-if (!config.active) {
-  console.error('⛔ В ralph.config.json стоит "active": false. Включи, чтобы запустить цикл.');
+if (!config.active && !argv.includes('--force')) {
+  console.error('⛔ В ralph.config.json стоит "active": false. Включи или запусти с --force.');
   process.exit(1);
 }
 
-const phases = config.phases || [{ milestone: config.milestone, branch: config.branch }];
-const maxIterations = config.maxIterations ?? 10;
+const allPhases = config.phases || [{ milestone: config.milestone, branch: config.branch }];
+
+const onlyPhase = flagValue('--phase');
+let phases = allPhases;
+if (onlyPhase !== null) {
+  const idx = Number(onlyPhase) - 1;
+  if (!Number.isInteger(idx) || idx < 0 || idx >= allPhases.length) {
+    console.error(`❌ --phase вне диапазона 1..${allPhases.length}`);
+    process.exit(1);
+  }
+  phases = [allPhases[idx]];
+  console.log(`🎯 Только фаза ${idx + 1}: ${phases[0].milestone}`);
+}
+
+const maxIterations = Number(flagValue('--max-iterations') ?? config.maxIterations ?? 10);
 const maxTurns = config.maxTurns ?? 500;
 const baseBranch = config.baseBranch || 'master';
 const reviewModel = config.reviewModel || 'claude-opus-5';
 // Сколько раз подряд один и тот же Issue может остаться открытым, прежде чем сдаться.
 const maxStalls = config.maxStalls ?? 2;
 
-const resume = process.argv.includes('--resume');
-const state = resume
-  ? readJson(STATE_FILE, { count: 0, phaseIndex: 0 })
-  : { count: 0, phaseIndex: 0 };
+const resume = argv.includes('--resume');
+const state =
+  resume && onlyPhase === null
+    ? readJson(STATE_FILE, { count: 0, phaseIndex: 0 })
+    : { count: 0, phaseIndex: 0 };
 
 function saveState() {
   fs.writeFileSync(STATE_FILE, JSON.stringify(state));
@@ -256,6 +281,10 @@ for (let phaseIndex = state.phaseIndex; phaseIndex < phases.length; phaseIndex++
   saveState();
 }
 
-state.phaseIndex = phases.length;
-saveState();
-console.log('\n🎉 Все фазы завершены!');
+if (onlyPhase === null) {
+  state.phaseIndex = phases.length;
+  saveState();
+  console.log('\n🎉 Все фазы завершены!');
+} else {
+  console.log(`\n🎉 Фаза ${onlyPhase} завершена.`);
+}
